@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>❤️</title>
+<style>
+html, body{
+  margin:0; padding:0; height:100%; overflow:hidden; background:#000;
+  font-family: Arial, sans-serif;
+}
+
+#start{
+  position:fixed; inset:0; display:flex; flex-direction:column;
+  justify-content:center; align-items:center;
+  background:rgba(0,0,0,.86); color:#fff; z-index:50;
+  text-align:center; padding:24px; cursor:pointer;
+}
+#start .t1{font-size:26px;}
+#start .t2{font-size:14px; opacity:.75; margin-top:10px; max-width:520px; line-height:1.5;}
+
+#mute{
+  position:fixed; top:14px; left:14px; z-index:30;
+  display:none;
+  background:rgba(0,0,0,.45); color:#fff; border:1px solid rgba(255,255,255,.25);
+  padding:8px 10px; border-radius:10px; font-size:14px; cursor:pointer;
+  backdrop-filter: blur(6px);
+}
+
+#scene{position:fixed; inset:0;}
+
+.slide{
+  position:absolute; inset:0;
+  opacity:0;
+  transition: opacity 1.4s ease;
+  display:none;
+}
+
+/* Two-layer trick:
+   - blurred cover background fills screen (cinematic, no empty bars)
+   - foreground image uses contain (no crop) */
+.slide .bg{
+  position:absolute; inset:0;
+  background-position:center;
+  background-repeat:no-repeat;
+  background-size:cover;
+  filter: blur(14px) brightness(.75) saturate(1.05);
+  transform: scale(1.12);
+}
+.slide .fg{
+  position:absolute; inset:0;
+  width:100%; height:100%;
+  object-fit: contain; /* NO CROP */
+  filter: saturate(1.04) contrast(1.02);
+  transform: scale(1.02);
+  transition: transform 8.2s ease; /* slow cinematic zoom */
+}
+
+/* when active, fade in + gentle zoom */
+.slide.active{ opacity:1; }
+.slide.active .fg{ transform: scale(1.08); }
+
+.vignette{
+  position:fixed; inset:0; pointer-events:none; z-index:5; display:none;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,.10), rgba(0,0,0,.55) 70%),
+    radial-gradient(circle at 70% 80%, rgba(255,120,160,.10), rgba(0,0,0,.65) 72%);
+}
+.grain{
+  position:fixed; inset:-20%; pointer-events:none; z-index:6; display:none;
+  opacity:.10;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+  background-size:200px 200px;
+  animation: grainMove 6s linear infinite;
+}
+@keyframes grainMove{
+  0%{transform:translate(0,0)}
+  100%{transform:translate(-4%,3%)}
+}
+
+#love{
+  position:fixed; left:0; right:0; bottom:10%;
+  z-index:10; display:none;
+  text-align:center; color:#fff;
+  font-size:28px; line-height:1.4;
+  text-shadow:0 2px 16px rgba(0,0,0,.75);
+  padding:0 18px; box-sizing:border-box;
+  opacity:0;
+  transition: opacity 1.2s ease, transform 1.2s ease;
+  transform: translateY(8px);
+}
+#love.show{
+  opacity:1;
+  transform: translateY(0);
+}
+
+/* Subtle hearts */
+.heart{
+  position:fixed; bottom:-24px; z-index:12;
+  color:rgba(255,40,90,.85);
+  filter: drop-shadow(0 2px 10px rgba(255,0,60,.22));
+  animation: floatUp linear forwards;
+  pointer-events:none;
+}
+@keyframes floatUp{
+  from { transform: translateY(0) translateX(0) scale(1); opacity:0; }
+  15%  { opacity:1; }
+  to   { transform: translateY(-115vh) translateX(var(--drift)) scale(1.35); opacity:0; }
+}
+</style>
+</head>
+<body>
+
+<div id="start">
+  <div class="t1">اكبسي هون يا حلوة ❤️</div>
+  <div class="t2">رح تبلش الأغنية ومعها الصور. (الصور بدون قص). وراح يضل يعيد الصور لحد ما تخلص الأغنية.</div>
+</div>
+
+<button id="mute">🔊</button>
+
+<div id="scene">
+  <div class="slide" data-is-final="0" data-src="photo1.jpg">
+    <div class="bg"></div>
+    <img class="fg" src="photo1.jpg" alt="">
+  </div>
+  <div class="slide" data-is-final="0" data-src="photo2.jpg">
+    <div class="bg"></div>
+    <img class="fg" src="photo2.jpg" alt="">
+  </div>
+  <div class="slide" data-is-final="1" data-src="final.jpg">
+    <div class="bg"></div>
+    <img class="fg" src="final.jpg" alt="">
+  </div>
+</div>
+
+<div class="vignette" id="vignette"></div>
+<div class="grain" id="grain"></div>
+
+<div id="love">انتي الوحيدة يلي بتستاهل تعبي بالحياة ❤️</div>
+
+<audio id="music" src="song.mp3" preload="auto"></audio>
+
+<script>
+const start = document.getElementById("start");
+const slides = Array.from(document.querySelectorAll(".slide"));
+const love = document.getElementById("love");
+const music = document.getElementById("music");
+const vignette = document.getElementById("vignette");
+const grain = document.getElementById("grain");
+const muteBtn = document.getElementById("mute");
+
+let started = false;
+let idx = 0;
+let slideTimer = null;
+
+// Set blurred backgrounds
+slides.forEach(s => {
+  const src = s.getAttribute("data-src");
+  s.querySelector(".bg").style.backgroundImage = `url('${src}')`;
+});
+
+function startHearts(){
+  setInterval(() => {
+    const h = document.createElement("div");
+    h.className = "heart";
+    h.textContent = "❤";
+    h.style.left = (Math.random() * 100) + "vw";
+    const size = 14 + Math.random() * 18;
+    h.style.fontSize = size + "px";
+    const dur = 6 + Math.random() * 6;
+    h.style.animationDuration = dur + "s";
+    const drift = (-30 + Math.random() * 60);
+    h.style.setProperty("--drift", drift + "px");
+    document.body.appendChild(h);
+    setTimeout(() => h.remove(), (dur + 0.2) * 1000);
+  }, 520);
+}
+
+function showSlide(i){
+  slides.forEach((s, k) => {
+    if (k === i){
+      s.style.display = "block";
+      // reset zoom each time
+      const fg = s.querySelector(".fg");
+      fg.style.transition = "none";
+      fg.style.transform = "scale(1.02)";
+      void fg.offsetHeight;
+      fg.style.transition = "transform 8.2s ease";
+      s.classList.add("active");
+      requestAnimationFrame(() => fg.style.transform = "scale(1.08)");
+    } else {
+      s.classList.remove("active");
+    }
+  });
+
+  const isFinal = slides[i].getAttribute("data-is-final") === "1";
+  love.style.display = "block";
+  love.classList.toggle("show", isFinal);
+}
+
+function startSlideshowLoop(){
+  const perSlideMs = 9000;
+  idx = 0;
+  showSlide(idx);
+
+  slideTimer = setInterval(() => {
+    idx = (idx + 1) % slides.length;
+    showSlide(idx);
+  }, perSlideMs);
+}
+
+function stopAtFinal(){
+  if (slideTimer) clearInterval(slideTimer);
+  const finalIndex = slides.findIndex(s => s.getAttribute("data-is-final") === "1");
+  idx = finalIndex >= 0 ? finalIndex : 0;
+  showSlide(idx);
+
+  // keep final visible forever
+  slides.forEach((s,k) => {
+    s.style.display = "block";
+    s.classList.toggle("active", k === idx);
+  });
+}
+
+async function startShow(){
+  if(started) return;
+  started = true;
+
+  start.style.display = "none";
+  vignette.style.display = "block";
+  grain.style.display = "block";
+  muteBtn.style.display = "block";
+
+  slides.forEach(s => s.style.display = "block");
+
+  try { await music.play(); } catch(e) {}
+
+  startHearts();
+  startSlideshowLoop();
+
+  music.addEventListener("ended", () => stopAtFinal());
+}
+
+start.addEventListener("click", startShow);
+
+muteBtn.addEventListener("click", async () => {
+  if (music.paused) {
+    try { await music.play(); } catch(e){}
+  }
+  music.muted = !music.muted;
+  muteBtn.textContent = music.muted ? "🔇" : "🔊";
+});
+</script>
+
+</body>
+</html>
